@@ -1,0 +1,62 @@
+name: Render video
+
+on:
+  workflow_dispatch:
+    inputs:
+      quality:
+        description: "preview (দ্রুত) অথবা final (ভালো মান)"
+        type: choice
+        options: [preview, final]
+        default: preview
+
+jobs:
+  frames:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip project
+        run: if [ ! -f render.py ]; then unzip -o video_project.zip; fi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install Blender module
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q libxrender1 libxi6 libxkbcommon0 libsm6 libice6 libgl1 libegl1 libxxf86vm1 libxfixes3 libx11-6
+          pip install bpy==5.3.1
+      - name: Render
+        run: |
+          START=$(( ${{ matrix.part }} * 33 ))
+          if [ "${{ inputs.quality }}" = "final" ]; then SCALE=0.75; SAMPLES=32; else SCALE=0.5; SAMPLES=16; fi
+          python render.py --start $START --end $((START+33)) --scale $SCALE --samples $SAMPLES
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frames-${{ matrix.part }}
+          path: frames/*.jpg
+          retention-days: 3
+
+  video:
+    needs: frames
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip project
+        run: if [ ! -f render.py ]; then unzip -o video_project.zip; fi
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: frames-*
+          path: frames
+          merge-multiple: true
+      - name: Install ffmpeg
+        run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+      - name: Make MP4
+        run: bash assemble.sh frames
+      - uses: actions/upload-artifact@v4
+        with:
+          name: final-video
+          path: output/
